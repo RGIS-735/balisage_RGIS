@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Balisage RGIS App",
+  "short_name": "RGIS App",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#1D4153",
+  "background_color": "#F7F5F2",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
