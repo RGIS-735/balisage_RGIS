@@ -157,7 +157,7 @@
     @page{margin:12mm;}
   }
 </style>
-</head>
+<meta name="theme-color" content="#1D4153"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg"></head>
 <body>
 <div class="app">
   <nav class="rail">
@@ -201,7 +201,7 @@ const STEPS = [
   {t:"Mode d'emploi", s:'Comment remplir la feuille'}
 ];
 let currentStep = 0;
-const STORE_KEY = 'rgis-balisage-draft';
+const STORE_KEY = 'rgis-independent-app-draft-v1';
 
 /* ---------------------------------------------------------------
    PERSISTENCE (stockage local de l'appareil, hors connexion)
@@ -566,7 +566,7 @@ function renderExport(){
 function exportWord(){
   const pre = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word'><head><meta charset='utf-8'><title>Balisage</title>"
    + "<style>body{font-family:Arial,sans-serif;font-size:11pt;} table{width:100%;border-collapse:collapse;margin-bottom:10px;} td,th{border:1px solid #444;padding:5px 7px;font-size:10pt;} th{background:#EFEFEF;text-align:left;} .doc-logo{font-size:20pt;font-weight:900;} .doc-title{text-align:center;font-weight:bold;margin:10px 0;} .doc-sheet{page-break-after:always;} .doc-sigs div{border:1px solid #444;padding:6px;margin-bottom:6px;} .doc-sigs img{height:60px;} .muted{color:#666;font-size:9pt;} .doc-h2{background:#1D4153;color:#fff;padding:5px;font-weight:bold;}</style></head><body>";
-  download(pre + buildDocumentHTML() + "</body></html>", fileBase() + '.doc', 'application/msword');
+  download(pre + buildDocumentHTML() + "<script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(console.error));}</script></body></html>", fileBase() + '.doc', 'application/msword');
 }
 function exportCSV(){
   const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
