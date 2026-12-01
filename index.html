@@ -148,7 +148,7 @@
   .muted{color:#666;font-size:11px;}
   @media print{
     .app{display:block !important;}
-    .rail,.export-bar,.nav-buttons,.topline,.page-desc,h1.page-title,.card{display:none !important;}
+    .rail,.export-bar,.nav-buttons,.topline,.page-desc,h1.page-title,.card,.banner,.inline-help{display:none !important;}
     .main{padding:0;margin:0;max-width:100%;}
     .doc-preview{border:none;padding:0;}
     .doc-sheet{page-break-after:always;break-after:page;border-top:none !important;padding-top:0 !important;}
@@ -157,7 +157,10 @@
     @page{margin:12mm;}
   }
 </style>
-<meta name="theme-color" content="#1D4153"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon.svg"></head>
+<meta name="theme-color" content="#1D4153">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg">
+</head>
 <body>
 <div class="app">
   <nav class="rail">
@@ -179,7 +182,7 @@
 </div>
 
 <script>
-let state = {"meta":{"date":"","badgeATL":"","enseigne":"","magasin":"","responsableRGIS":"","flowLeader":"","responsableClient":"","commentaire":"","sigFlow":"","sigClient":""},"secteurs":[],"voids":[]};
+let state = {"meta":{"date":"","badgeATL":"","enseigne":"","magasin":"","responsableRGIS":"","flowLeader":"","responsableClient":"","commentaire":"","secteursABaliser":"","sigFlow":"","sigClient":""},"secteurs":[],"voids":[]};
 
 let refNumber = "BAL-" + Math.random().toString(36).slice(2,6).toUpperCase();
 
@@ -224,12 +227,12 @@ async function loadDraft(){
   // Une copie téléchargée contient déjà ses données : elles priment si elles existent.
   const embedded = state.secteurs.length || state.voids.length || Object.values(state.meta).some(v=>v);
   if(raw && !embedded){
-    try{ const p = JSON.parse(raw); state = Object.assign(state, p.state); if(p.refNumber) refNumber = p.refNumber; }catch(e){}
+    try{ const p = JSON.parse(raw); state = Object.assign(state, p.state, {meta: Object.assign({}, state.meta, p.state.meta)}); if(p.refNumber) refNumber = p.refNumber; }catch(e){}
   }
 }
 function resetAll(){
   if(!confirm('Effacer toutes les données de cette feuille et commencer un nouvel inventaire ?')) return;
-  state = {meta:{date:'',badgeATL:'',enseigne:'',magasin:'',responsableRGIS:'',flowLeader:'',responsableClient:'',commentaire:'',sigFlow:'',sigClient:''},secteurs:[],voids:[]};
+  state = {meta:{date:'',badgeATL:'',enseigne:'',magasin:'',responsableRGIS:'',flowLeader:'',responsableClient:'',commentaire:'',secteursABaliser:'',sigFlow:'',sigClient:''},secteurs:[],voids:[]};
   refNumber = "BAL-" + Math.random().toString(36).slice(2,6).toUpperCase();
   autosave(); goStep(0);
 }
@@ -294,24 +297,30 @@ function rowStatus(r){
 }
 const isRajout = v => v.type === 'rajout';
 function inRangee(z){ return allRows().some(({r})=>{ const a=num(r.debut), b=num(r.fin); return a!=null && b!=null && z>=a && z<=b; }); }
-function zoneIsBalisee(z){ return inRangee(z) || state.voids.some(v=>isRajout(v) && num(v.zone)===z); }
+function extRange(v){ const a=num(v.zone); if(a==null) return null; const f=num(v.zoneFin); const b = f==null ? a : f; return {a,b}; }
+function extCount(v){ const r=extRange(v); return (r && r.b>=r.a) ? r.b-r.a+1 : 0; }
+function extLabel(v){ const r=extRange(v); if(!r) return ''; return r.b>r.a ? `${pad(r.a)} → ${pad(r.b)}` : pad(r.a); }
+function zoneIsBalisee(z){ return inRangee(z) || state.voids.some(v=>{ const r=extRange(v); return isRajout(v) && r && z>=r.a && z<=r.b; }); }
 function voidStatus(v){
-  const z = num(v.zone);
-  if(z==null) return v.secteurId||v.motif ? {cls:'st-warn', txt:'N° manquant'} : {cls:'st-none', txt:'—'};
-  if(state.voids.filter(o=>num(o.zone)===z && isRajout(o)===isRajout(v)).length>1) return {cls:'st-bad', txt:'Zone en double'};
+  const r = extRange(v);
+  if(!r) return (v.secteurId||v.motif||v.zoneFin) ? {cls:'st-warn', txt:'N° manquant'} : {cls:'st-none', txt:'—'};
+  if(r.b<r.a) return {cls:'st-bad', txt:'Fin < début'};
+  if(r.b-r.a > 5000) return {cls:'st-bad', txt:'Suite trop longue'};
+  const dup = state.voids.some(o=>{ if(o.id===v.id || isRajout(o)!==isRajout(v)) return false; const x=extRange(o); return x && x.b>=x.a && x.a<=r.b && x.b>=r.a; });
+  if(dup) return {cls:'st-bad', txt:'Zone en double'};
   if(!v.secteurId) return {cls:'st-warn', txt:'Secteur manquant'};
   if(isRajout(v)){
-    if(inRangee(z)) return {cls:'st-bad', txt:'Déjà balisée'};
+    for(let z=r.a; z<=r.b; z++) if(inRangee(z)) return {cls:'st-bad', txt:'Déjà balisée'};
     return {cls:'st-ok', txt:'OK'};
   }
-  if(!zoneIsBalisee(z)) return {cls:'st-bad', txt:'Hors balisage'};
+  for(let z=r.a; z<=r.b; z++) if(!zoneIsBalisee(z)) return {cls:'st-bad', txt:'Hors balisage'};
   if(!v.motif) return {cls:'st-warn', txt:'Motif manquant'};
   return {cls:'st-ok', txt:'OK'};
 }
 function sectStats(s){
   const zones = s.rangees.reduce((t,r)=>t+(rowZones(r)||0),0);
-  const raj = state.voids.filter(v=>isRajout(v) && v.secteurId===s.id && num(v.zone)!=null).length;
-  const vd = state.voids.filter(v=>!isRajout(v) && v.secteurId===s.id && num(v.zone)!=null).length;
+  const raj = state.voids.filter(v=>isRajout(v) && v.secteurId===s.id).reduce((t,v)=>t+extCount(v),0);
+  const vd = state.voids.filter(v=>!isRajout(v) && v.secteurId===s.id).reduce((t,v)=>t+extCount(v),0);
   return {rangees:s.rangees.filter(r=>r.debut||r.fin).length, zones, raj, vd, aCompter: zones+raj-vd,
           valide: !!(s.sigRGIS && s.sigClient)};
 }
@@ -330,7 +339,7 @@ function globalStats(){
   });
   if(state.secteurs.length && !state.meta.sigFlow) alerts.push('Signature du flow leader manquante');
   if(state.secteurs.length && !state.meta.sigClient) alerts.push('Signature du responsable client manquante');
-  state.voids.forEach((v,i)=>{ const st=voidStatus(v); if(st.cls==='st-bad'||st.cls==='st-warn') alerts.push(`Zone ${isRajout(v)?'rajoutée':'voidée'} ${v.zone?pad(num(v.zone)):'n°'+(i+1)} : ${st.txt}`); });
+  state.voids.forEach((v,i)=>{ const st=voidStatus(v); if(st.cls==='st-bad'||st.cls==='st-warn') alerts.push(`Zone ${isRajout(v)?'rajoutée':'voidée'} ${v.zone?extLabel(v):'n°'+(i+1)} : ${st.txt}`); });
   t.alerts = alerts;
   return t;
 }
@@ -348,7 +357,7 @@ function addRow(sid){ const s=findSect(sid); const last=s.rangees[s.rangees.leng
   s.rangees.push({id:uid(), rangee:'', debut:next, fin:'', rajout:''}); autosave(); renderContent(); focusLast(next ? `[data-last-zone="${sid}"]` : `[data-first-zone="${sid}"]`); }
 function removeRow(sid, rid){ const s=findSect(sid); s.rangees = s.rangees.filter(r=>r.id!==rid); autosave(); renderContent(); }
 function updRow(sid, rid, key, val){ const r=findSect(sid).rangees.find(x=>x.id===rid); r[key]=val; autosave(); refreshDerived(); }
-function addVoid(type){ state.voids.push({id:uid(), type, secteurId: state.secteurs.length===1 ? state.secteurs[0].id : '', zone:'', motif:'', badge:'', note:''}); autosave(); renderContent(); focusLast(`[data-zone-type="${type}"]`); }
+function addVoid(type){ state.voids.push({id:uid(), type, secteurId: state.secteurs.length===1 ? state.secteurs[0].id : '', zone:'', zoneFin:'', motif:'', badge:'', note:''}); autosave(); renderContent(); focusLast(`[data-zone-type="${type}"]`); }
 function removeVoid(id){ state.voids = state.voids.filter(v=>v.id!==id); autosave(); renderContent(); }
 function updVoid(id, key, val){ const v=state.voids.find(x=>x.id===id); v[key]=val; autosave(); refreshDerived(); }
 function focusLast(sel){ setTimeout(()=>{ const els=document.querySelectorAll(sel); if(els.length) els[els.length-1].focus(); }, 30); }
@@ -360,7 +369,8 @@ function refreshDerived(){
     const st=document.getElementById('st-'+r.id); if(st){ const x=rowStatus(r); st.className='status '+x.cls; st.textContent=x.txt; }
   });
   state.secteurs.forEach(s=>{ const el=document.getElementById('tot-'+s.id); if(el){ const st=sectStats(s); el.textContent = `${st.zones} zones · ${st.raj} rajout(s)`; } });
-  state.voids.forEach(v=>{ const el=document.getElementById('vs-'+v.id); if(el){ const x=voidStatus(v); el.className='status '+x.cls; el.textContent=x.txt; } });
+  state.voids.forEach(v=>{ const el=document.getElementById('vs-'+v.id); if(el){ const x=voidStatus(v); el.className='status '+x.cls; el.textContent=x.txt; }
+    const n=document.getElementById('vn-'+v.id); if(n) n.textContent = extCount(v) || '—'; });
   const sub=document.getElementById('railSub'); if(sub) sub.textContent = state.meta.magasin ? ('BALISAGE · '+state.meta.magasin.toUpperCase().slice(0,28)) : 'FEUILLE DE BALISAGE CLIENT';
 }
 
@@ -397,7 +407,7 @@ function renderInfos(){
     ${field('Nom de la ville','meta.magasin',m.magasin,'text','Ex. : Nantes')}
     ${field('Nom du responsable RGIS','meta.responsableRGIS',m.responsableRGIS)}
     ${field('Nom du flow leader RGIS','meta.flowLeader',m.flowLeader)}
-    <div class="field"><label>Commentaire général</label><textarea oninput="upd('meta.commentaire', this.value)">${esc(m.commentaire)}</textarea></div>
+    <div class="field"><label>Secteur(s) à baliser</label><textarea placeholder="Ex. : Réserve, Rayon frais, Caisses" oninput="upd('meta.secteursABaliser', this.value)">${esc(m.secteursABaliser)}</textarea></div>
   </div>${navButtons()}`;
 }
 
@@ -442,10 +452,12 @@ function extraTable(type){
   const opts = (sel)=>`<option value="">— choisir —</option>` + state.secteurs.map(s=>`<option value="${s.id}" ${sel===s.id?'selected':''}>${esc(s.nom||'Secteur sans nom')}</option>`).join('');
   const list = state.voids.filter(v=> type==='rajout' ? isRajout(v) : !isRajout(v));
   const voidee = type!=='rajout';
-  return `<table class="btable"><thead><tr><th>Secteur</th><th>N° de zone</th>${voidee?'<th>Motif</th>':'<th>Commentaire</th>'}<th>Contrôle</th><th></th></tr></thead><tbody>
+  return `<table class="btable"><thead><tr><th>Secteur</th><th>Zone (ou 1re zone)</th><th>Jusqu’à (facultatif)</th><th>Nb</th>${voidee?'<th>Motif</th>':'<th>Commentaire</th>'}<th>Contrôle</th><th></th></tr></thead><tbody>
     ${list.map(v=>{ const x=voidStatus(v); return `<tr>
       <td data-l="Secteur" class="full"><select onchange="updVoid('${v.id}','secteurId',this.value)">${opts(v.secteurId)}</select></td>
-      <td data-l="N° de zone"><input type="number" inputmode="numeric" data-zone-type="${type}" value="${esc(v.zone)}" oninput="updVoid('${v.id}','zone',this.value)"></td>
+      <td data-l="Zone (ou 1re zone)"><input type="number" inputmode="numeric" data-zone-type="${type}" value="${esc(v.zone)}" oninput="updVoid('${v.id}','zone',this.value)"></td>
+      <td data-l="Jusqu’à (facultatif)"><input type="number" inputmode="numeric" placeholder="—" value="${esc(v.zoneFin)}" oninput="updVoid('${v.id}','zoneFin',this.value)"></td>
+      <td data-l="Nb"><div class="calc" id="vn-${v.id}">${extCount(v) || '—'}</div></td>
       ${voidee
         ? `<td data-l="Motif"><select onchange="updVoid('${v.id}','motif',this.value)"><option value="">— motif —</option>${MOTIFS.map(m=>`<option ${v.motif===m?'selected':''}>${m}</option>`).join('')}</select></td>`
         : `<td data-l="Commentaire"><input type="text" value="${esc(v.note)}" placeholder="Facultatif" oninput="updVoid('${v.id}','note',this.value)"></td>`}
@@ -458,7 +470,7 @@ function extraTable(type){
 }
 function renderVoids(){
   return `<h1 class="page-title">Zones voidées & rajoutées</h1>
-  <p class="page-desc">Enregistrez ici les zones retirées (voidées) et les zones ajoutées (rajoutées) lors de la validation du balisage, avec le secteur concerné.</p>
+  <p class="page-desc">Enregistrez ici les zones retirées (voidées) et les zones ajoutées (rajoutées), avec le secteur concerné. Une seule zone : remplissez seulement la 1re case. Une suite de zones : remplissez aussi « Jusqu’à ».</p>
   <div class="card"><h2>Zones voidées</h2><p class="hint">Zones retirées ou annulées. Le ticket physique va ensuite dans la pochette de collecte.</p>${extraTable('voidee')}</div>
   <div class="card"><h2>Zones rajoutées</h2><p class="hint">Zones ajoutées en dehors des zones déjà balisées, avec le secteur dans lequel le rajout a été fait.</p>${extraTable('rajout')}</div>
   ${navButtons()}`;
@@ -534,19 +546,19 @@ function buildDocumentHTML(){
         <tr><td>VILLE</td><td>${esc(m.magasin)}</td></tr>
         <tr><td>NOM DU RESPONSABLE RGIS</td><td>${esc(m.responsableRGIS)}</td></tr>
         <tr><td>NOM DU FLOW LEADER RGIS</td><td>${esc(m.flowLeader)}</td></tr>
+        <tr><td>SECTEUR(S) À BALISER</td><td>${esc(m.secteursABaliser)}</td></tr>
       </table>
       <table><thead><tr><th>SECTEUR</th><th>ÉTAT DE RANGEMENT</th><th>1ÈRE ZONE</th><th>DERNIÈRE ZONE</th><th>NB ZONES</th><th>RAJOUTÉES</th><th>VOIDÉES</th><th>À COMPTER</th></tr></thead>
       <tbody>${body}</tbody>
       <tfoot><tr><th colspan="4" style="text-align:right">TOTAL</th><th style="text-align:center">${g.zones}</th><th style="text-align:center">${g.raj}</th><th style="text-align:center">${g.vd}</th><th style="text-align:center">${g.aCompter}</th></tr></tfoot></table>
-      ${rajs.length?`<table><thead><tr><th colspan="3">ZONES RAJOUTÉES</th></tr><tr><th>Secteur</th><th>N° de zone</th><th>Commentaire</th></tr></thead><tbody>${rajs.map(v=>`<tr><td>${sName(v.secteurId)}</td><td>${pad(num(v.zone))}</td><td>${esc(v.note)}</td></tr>`).join('')}</tbody></table>`:''}
-      ${voids.length?`<table><thead><tr><th colspan="3">ZONES VOIDÉES</th></tr><tr><th>Secteur</th><th>N° de zone</th><th>Motif</th></tr></thead><tbody>${voids.map(v=>`<tr><td>${sName(v.secteurId)}</td><td>${pad(num(v.zone))}</td><td>${esc(v.motif)}</td></tr>`).join('')}</tbody></table>`:''}
+      ${rajs.length?`<table><thead><tr><th colspan="4">ZONES RAJOUTÉES</th></tr><tr><th>Secteur</th><th>Zone(s)</th><th>Nb</th><th>Commentaire</th></tr></thead><tbody>${rajs.map(v=>`<tr><td>${sName(v.secteurId)}</td><td>${extLabel(v)}</td><td style="text-align:center">${extCount(v)}</td><td>${esc(v.note)}</td></tr>`).join('')}</tbody></table>`:''}
+      ${voids.length?`<table><thead><tr><th colspan="4">ZONES VOIDÉES</th></tr><tr><th>Secteur</th><th>Zone(s)</th><th>Nb</th><th>Motif</th></tr></thead><tbody>${voids.map(v=>`<tr><td>${sName(v.secteurId)}</td><td>${extLabel(v)}</td><td style="text-align:center">${extCount(v)}</td><td>${esc(v.motif)}</td></tr>`).join('')}</tbody></table>`:''}
       ${state.secteurs.filter(s=>s.commentaire).map(s=>`<p><b>Commentaire — ${esc(s.nom)} :</b> ${esc(s.commentaire)}</p>`).join('')}
-      ${m.commentaire?`<p><b>Commentaire général :</b> ${esc(m.commentaire)}</p>`:''}
       <div class="doc-sigs">
         <div>SIGNATURE — FLOW LEADER RGIS${m.sigFlow?`<img src="${m.sigFlow}" alt="">`:''}<span class="muted">${esc(m.flowLeader)}</span></div>
         <div>SIGNATURE — RESPONSABLE CLIENT${m.sigClient?`<img src="${m.sigClient}" alt="">`:''}<span class="muted">${esc(m.responsableClient)}</span></div>
       </div>
-      <p class="muted">Réf. ${refNumber} · document généré le ${new Date().toLocaleDateString('fr-FR')} · ${g.alerts.length?g.alerts.length+' alerte(s) non résolue(s) au moment de l’export':'aucune alerte'}</p>
+      <p class="muted">Réf. ${refNumber} · document généré le ${new Date().toLocaleDateString('fr-FR')}</p>
     </div>`;
 }
 function renderExport(){
@@ -571,11 +583,11 @@ function exportWord(){
 function exportCSV(){
   const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
   const m = state.meta; const lines = [];
-  lines.push(['Type','Date','Enseigne','Ville','Badge ATL','Flow leader','Secteur','État de rangement','1re zone','Dernière zone','Nb zones','N° de zone','Motif / commentaire','Contrôle'].map(q).join(';'));
+  lines.push(['Type','Date','Enseigne','Ville','Badge ATL','Flow leader','Secteur','État de rangement','1re zone','Dernière zone','Nb zones','Zone(s) voidée(s) / rajoutée(s)','Nb','Motif / commentaire','Contrôle'].map(q).join(';'));
   state.secteurs.forEach(s=>s.rangees.forEach(r=>{ if(!(r.debut||r.fin)) return;
-    lines.push(['Balisage',m.date,m.enseigne,m.magasin,m.badgeATL,m.flowLeader,s.nom,s.etat,r.debut,r.fin,rowZones(r)??'','','',rowStatus(r).txt].map(q).join(';')); }));
+    lines.push(['Balisage',m.date,m.enseigne,m.magasin,m.badgeATL,m.flowLeader,s.nom,s.etat,r.debut,r.fin,rowZones(r)??'','','','',rowStatus(r).txt].map(q).join(';')); }));
   state.voids.forEach(v=>{ if(num(v.zone)==null) return; const s=findSect(v.secteurId)||{};
-    lines.push([isRajout(v)?'Zone rajoutée':'Zone voidée',m.date,m.enseigne,m.magasin,m.badgeATL,m.flowLeader,s.nom||'',s.etat||'','','','',v.zone,isRajout(v)?v.note:v.motif,voidStatus(v).txt].map(q).join(';')); });
+    lines.push([isRajout(v)?'Zone rajoutée':'Zone voidée',m.date,m.enseigne,m.magasin,m.badgeATL,m.flowLeader,s.nom||'',s.etat||'','','','',extLabel(v),extCount(v),isRajout(v)?v.note:v.motif,voidStatus(v).txt].map(q).join(';')); });
   download(lines.join('\r\n'), fileBase() + '.csv', 'text/csv');
 }
 
@@ -597,7 +609,8 @@ function renderGuide(){
       'Choisissez la <b>date</b>.',
       'Écrivez votre <b>badge ATL</b>.',
       "Écrivez l'<b>enseigne</b> (exemple : Auchan) et la <b>ville</b>.",
-      'Écrivez le nom du <b>responsable RGIS</b> et du <b>flow leader</b>.'],0)}
+      'Écrivez le nom du <b>responsable RGIS</b> et du <b>flow leader</b>.',
+      'Écrivez le ou les <b>secteurs à baliser</b>.'],0)}
     ${step(2,'Secteurs & balisage',[
       'Appuyez sur <b>« + Ajouter un secteur »</b>.',
       'Écrivez le <b>nom du secteur</b> (exemple : Réserve).',
@@ -605,8 +618,8 @@ function renderGuide(){
       'Écrivez la <b>1re zone</b> et la <b>dernière zone</b>. Le nombre de zones se calcule tout seul.',
       'Recommencez pour <b>chaque secteur</b>.'],1)}
     ${step(3,'Zones voidées & rajoutées',[
-      'Une zone <b>retirée</b> ? Appuyez sur <b>« + Ajouter une zone voidée »</b>, choisissez le secteur, écrivez le numéro et choisissez le motif.',
-      'Une zone <b>ajoutée</b> ? Appuyez sur <b>« + Ajouter une zone rajoutée »</b>, choisissez le secteur et écrivez le numéro.',
+      'Une zone <b>retirée</b> ? Appuyez sur <b>« + Ajouter une zone voidée »</b>, choisissez le secteur, écrivez le numéro et choisissez le motif. <b>Plusieurs zones qui se suivent</b> ? Écrivez la 1re zone, puis la dernière dans « Jusqu’à ».',
+      'Une zone <b>ajoutée</b> ? Appuyez sur <b>« + Ajouter une zone rajoutée »</b>, choisissez le secteur et écrivez le numéro (ou la 1re et la dernière zone d’une suite).',
       'Aucune zone voidée ou rajoutée ? <b>Passez directement à l’étape 4.</b>'],2)}
     ${step(4,'Validation',[
       'Le <b>flow leader</b> signe avec le doigt dans le premier cadre.',
