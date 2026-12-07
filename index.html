@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <html lang="fr"><head>
 <meta charset="UTF-8">
-<title>Feuille de balisage — RGIS</title>
+<title>Balisage RGIS V1.3</title>
+<meta name="theme-color" content="#1D4153">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="./icon.svg">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -158,7 +161,7 @@
   }
 </style>
 <meta name="theme-color" content="#1D4153">
-<link rel="manifest" href="./manifest.webmanifest">
+
 <link rel="icon" href="./icon.svg">
 </head>
 <body>
@@ -566,7 +569,7 @@ function renderExport(){
   return `<h1 class="page-title">Aperçu & export</h1>
   <p class="page-desc">La feuille de balisage client récapitulative : tous les secteurs dans un seul tableau. Enregistrez-la en PDF, puis déposez-la dans le dossier Drive de l'inventaire.</p>
   ${g.alerts.length?`<div class="banner bad">⚠ ${g.alerts.length} alerte(s) non résolue(s) — voir les contrôles dans les onglets de saisie.</div>`:''}
-  <div class="export-bar">
+  <div class="banner">V1.3 — Envoi Google Drive</div><div class="export-bar"><button class="btn accent" onclick="driveSend()">☁ Envoyer vers Google Drive</button><button class="btn ghost" onclick="driveConfigure()">Configurer Drive</button><span id="driveStatus" role="status"></span>
     <button class="btn accent" onclick="window.print()">🖨 Imprimer / Enregistrer en PDF</button>
     <button class="btn ghost word-btn" onclick="exportWord()">⬇ Word (.doc)</button>
     <button class="btn ghost" onclick="exportCSV()">⬇ Tableur (.csv)</button>
@@ -661,6 +664,75 @@ function renderContent(){
 async function init(){ await loadDraft(); renderRail(); renderContent(); }
 window.addEventListener('resize', ()=>{ if(currentStep===3){ clearTimeout(window._rz); window._rz=setTimeout(renderContent,250); } });
 init();
+</script>
+
+<script>
+const driveClient='26187016401-v03lgre72dmspjt68jh2ngkiqk6945ll.apps.googleusercontent.com';
+let driveBusy=false;
+function driveConfigure(){const k=prompt('Clé API Google Picker (restreinte à ce site) :',localStorage.getItem('rgis-picker-key-v1')||localStorage.getItem('rgis-test-picker-key')||'');if(k!==null)localStorage.setItem('rgis-test-picker-key',k.trim());}
+function driveStatus(t){const e=document.getElementById('driveStatus');if(e)e.textContent=t;}
+function driveLoad(url){return new Promise((resolve,reject)=>{const x=document.createElement('script');let timer;const fail=()=>{clearTimeout(timer);x.remove();reject(new Error('Chargement impossible : '+url));};x.src=url;x.onload=()=>{clearTimeout(timer);resolve();};x.onerror=fail;timer=setTimeout(fail,15000);document.head.appendChild(x);});}
+async function driveLibrary(label,ready,urls){if(ready())return;for(const url of urls){try{await driveLoad(url);if(ready())return;}catch(e){}}throw new Error('Chargement impossible : '+label);}
+let driveReady;
+function driveInit(){return driveReady||(driveReady=Promise.all([
+ driveLibrary('Connexion Google',()=>!!window.google?.accounts?.oauth2,['https://accounts.google.com/gsi/client']),
+ driveLibrary('Google API',()=>!!window.gapi?.load,['https://apis.google.com/js/api.js']),
+ driveLibrary('Capture PDF',()=>!!window.html2canvas,['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js','https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js']),
+ driveLibrary('Générateur PDF',()=>!!window.jspdf?.jsPDF,['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js','https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js'])
+ ]).then(()=>window.google?.picker?undefined:new Promise((res,rej)=>gapi.load('picker',{callback:res,onerror:()=>rej(new Error('Chargement impossible : Google Picker')),timeout:15000,ontimeout:()=>rej(new Error('Délai dépassé : Google Picker'))}))).catch(e=>{driveReady=null;throw e;}));}
+async function driveBuildPdf(preview){
+ const host=document.createElement('div');
+ host.style.cssText='position:fixed;left:0;top:0;width:720px;z-index:2147483647;background:white;pointer-events:none;';
+ const clone=preview.cloneNode(true);clone.removeAttribute('id');
+ clone.style.cssText='box-sizing:border-box;width:720px;max-width:none;padding:12px;border:0;margin:0;background:white;overflow:visible;';
+ host.dataset.rgisPdfCapture='1';host.appendChild(clone);document.body.appendChild(host);
+ try{
+ const sheet=clone.querySelector('.doc-sheet');if(sheet)sheet.style.marginBottom='0';
+ await Promise.all(Array.from(clone.querySelectorAll('img')).map(img=>img.decode?img.decode():Promise.resolve()));
+ if(document.fonts?.ready)await document.fonts.ready;
+ const w=clone.scrollWidth,h=clone.scrollHeight;
+ const scale=Math.min(2,Math.sqrt(12000000/(w*h)),8192/h);
+ const canvas=await html2canvas(clone,{scale,backgroundColor:'#ffffff',width:w,height:h,scrollX:0,scrollY:0,windowWidth:800,windowHeight:Math.max(900,h),logging:false,onclone:doc=>{const el=doc.querySelector('[data-rgis-pdf-capture]');if(el){el.style.position='absolute';el.style.top='0';el.style.left='0';}}});
+ if(!canvas.width||!canvas.height)throw new Error('Capture PDF vide');
+ const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
+ const maxW=194,maxH=281, ratio=canvas.height/canvas.width;
+ const fitW=Math.min(maxW,maxH/ratio);
+ if(fitW>=145){pdf.addImage(canvas,'PNG',(210-fitW)/2,8,fitW,fitW*ratio);}
+ else{
+ const bounds=Array.from(clone.querySelectorAll('tr,.doc-top,.doc-title,.doc-sigs,p')).map(el=>Math.round((el.getBoundingClientRect().bottom-clone.getBoundingClientRect().top)*canvas.height/h)).filter(y=>y>0&&y<canvas.height).sort((a,b)=>a-b);
+ const maxPx=Math.floor(maxH*canvas.width/maxW);let start=0;
+ while(start<canvas.height){const limit=Math.min(canvas.height,start+maxPx);const candidates=bounds.filter(y=>y>start+maxPx*.45&&y<=limit);const end=limit===canvas.height?limit:(candidates.pop()||limit);const part=document.createElement('canvas');part.width=canvas.width;part.height=end-start;part.getContext('2d').drawImage(canvas,0,start,canvas.width,end-start,0,0,part.width,part.height);if(start)pdf.addPage();pdf.addImage(part,'PNG',8,8,maxW,part.height*maxW/part.width);start=end;}
+ }
+ return pdf.output('blob');
+ }finally{host.remove();}
+}
+function driveSend(){
+ if(driveBusy)return;
+ const key=localStorage.getItem('rgis-picker-key-v1')||localStorage.getItem('rgis-test-picker-key');
+ if(!key){driveStatus('Configurez la clé API Google Picker avant l’envoi.');return;}
+ if(!navigator.onLine){driveStatus('Hors connexion : feuille conservée localement.');return;}
+ if(!window.google?.accounts?.oauth2||!window.google?.picker||!window.html2canvas||!window.jspdf?.jsPDF){driveStatus('Chargement… puis appuyez de nouveau sur Envoyer.');driveInit().then(()=>driveStatus('Prêt : appuyez de nouveau sur Envoyer.')).catch(e=>driveStatus(e.message));return;}
+ driveBusy=true;
+ const fail=e=>{driveBusy=false;driveStatus('Échec : '+(e.message||e));};
+ const client=google.accounts.oauth2.initTokenClient({client_id:driveClient,scope:'https://www.googleapis.com/auth/drive.file',error_callback:fail,callback:r=>{
+ if(r.error){fail(r.error);return;}
+ const token=r.access_token;
+ const view=new google.picker.DocsView(google.picker.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true);
+ new google.picker.PickerBuilder().addView(view).enableFeature(google.picker.Feature.SUPPORT_DRIVES).setOAuthToken(token).setDeveloperKey(key).setAppId('26187016401').setOrigin(location.origin).setTitle('Sélectionnez le dossier de destination').setCallback(async d=>{
+ if(d.action===google.picker.Action.CANCEL){driveBusy=false;driveStatus('Annulé.');return;}
+ if(d.action!==google.picker.Action.PICKED)return;
+ try{
+ const driveFolder=d.docs?.[0]?.id;if(!driveFolder)throw new Error('Aucun dossier sélectionné.');
+ driveStatus('Création du PDF…');
+ const preview=document.getElementById('docPreview');if(!preview)throw new Error('Ouvrez de nouveau Export.');
+ const blob=await driveBuildPdf(preview);
+ const form=new FormData();form.append('metadata',new Blob([JSON.stringify({name:fileBase()+'.pdf',parents:[driveFolder],mimeType:'application/pdf'})],{type:'application/json'}));form.append('file',blob);
+ driveStatus('Envoi…');
+ const resp=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name',{method:'POST',headers:{Authorization:'Bearer '+token},body:form});const result=await resp.json();if(!resp.ok||!result.id)throw new Error(result.error?.message||'Envoi non confirmé');driveStatus('PDF envoyé : '+result.name);driveBusy=false;
+ }catch(e){fail(e);}
+ }).build().setVisible(true);
+ }});try{client.requestAccessToken({prompt:'consent'});}catch(e){fail(e);}
+}
 </script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(console.error));}</script>
 </body></html>
