@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr"><head>
 <meta charset="UTF-8">
-<title>Balisage RGIS V1.3</title>
+<title>Balisage RGIS V1.4</title>
 <meta name="theme-color" content="#1D4153">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg">
@@ -569,7 +569,7 @@ function renderExport(){
   return `<h1 class="page-title">Aperçu & export</h1>
   <p class="page-desc">La feuille de balisage client récapitulative : tous les secteurs dans un seul tableau. Enregistrez-la en PDF, puis déposez-la dans le dossier Drive de l'inventaire.</p>
   ${g.alerts.length?`<div class="banner bad">⚠ ${g.alerts.length} alerte(s) non résolue(s) — voir les contrôles dans les onglets de saisie.</div>`:''}
-  <div class="banner">V1.3 — Envoi Google Drive</div><div class="export-bar"><button class="btn accent" onclick="driveSend()">☁ Envoyer vers Google Drive</button><button class="btn ghost" onclick="driveConfigure()">Configurer Drive</button><span id="driveStatus" role="status"></span>
+  <div class="banner">V1.4 — Partage PDF sans clé API</div><div class="export-bar"><button class="btn accent" onclick="pdfPrepare(true)">Partager / Envoyer vers Drive</button><button class="btn ghost" onclick="pdfPrepare(false)">Télécharger le PDF</button><button class="btn accent" id="pdfShareReady" style="display:none" onclick="pdfShare()">Partager le PDF maintenant</button><span id="driveStatus" role="status"></span>
     <button class="btn accent" onclick="window.print()">🖨 Imprimer / Enregistrer en PDF</button>
     <button class="btn ghost word-btn" onclick="exportWord()">⬇ Word (.doc)</button>
     <button class="btn ghost" onclick="exportCSV()">⬇ Tableur (.csv)</button>
@@ -667,19 +667,15 @@ init();
 </script>
 
 <script>
-const driveClient='26187016401-v03lgre72dmspjt68jh2ngkiqk6945ll.apps.googleusercontent.com';
 let driveBusy=false;
-function driveConfigure(){const k=prompt('Clé API Google Picker (restreinte à ce site) :',localStorage.getItem('rgis-picker-key-v1')||localStorage.getItem('rgis-test-picker-key')||'');if(k!==null)localStorage.setItem('rgis-test-picker-key',k.trim());}
 function driveStatus(t){const e=document.getElementById('driveStatus');if(e)e.textContent=t;}
 function driveLoad(url){return new Promise((resolve,reject)=>{const x=document.createElement('script');let timer;const fail=()=>{clearTimeout(timer);x.remove();reject(new Error('Chargement impossible : '+url));};x.src=url;x.onload=()=>{clearTimeout(timer);resolve();};x.onerror=fail;timer=setTimeout(fail,15000);document.head.appendChild(x);});}
 async function driveLibrary(label,ready,urls){if(ready())return;for(const url of urls){try{await driveLoad(url);if(ready())return;}catch(e){}}throw new Error('Chargement impossible : '+label);}
 let driveReady;
 function driveInit(){return driveReady||(driveReady=Promise.all([
- driveLibrary('Connexion Google',()=>!!window.google?.accounts?.oauth2,['https://accounts.google.com/gsi/client']),
- driveLibrary('Google API',()=>!!window.gapi?.load,['https://apis.google.com/js/api.js']),
  driveLibrary('Capture PDF',()=>!!window.html2canvas,['https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js','https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js']),
  driveLibrary('Générateur PDF',()=>!!window.jspdf?.jsPDF,['https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js','https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js'])
- ]).then(()=>window.google?.picker?undefined:new Promise((res,rej)=>gapi.load('picker',{callback:res,onerror:()=>rej(new Error('Chargement impossible : Google Picker')),timeout:15000,ontimeout:()=>rej(new Error('Délai dépassé : Google Picker'))}))).catch(e=>{driveReady=null;throw e;}));}
+ ]).catch(e=>{driveReady=null;throw e;}));}
 async function driveBuildPdf(preview){
  const host=document.createElement('div');
  host.style.cssText='position:fixed;left:0;top:0;width:720px;z-index:2147483647;background:white;pointer-events:none;';
@@ -706,33 +702,18 @@ async function driveBuildPdf(preview){
  return pdf.output('blob');
  }finally{host.remove();}
 }
-function driveSend(){
- if(driveBusy)return;
- const key=localStorage.getItem('rgis-picker-key-v1')||localStorage.getItem('rgis-test-picker-key');
- if(!key){driveStatus('Configurez la clé API Google Picker avant l’envoi.');return;}
- if(!navigator.onLine){driveStatus('Hors connexion : feuille conservée localement.');return;}
- if(!window.google?.accounts?.oauth2||!window.google?.picker||!window.html2canvas||!window.jspdf?.jsPDF){driveStatus('Chargement… puis appuyez de nouveau sur Envoyer.');driveInit().then(()=>driveStatus('Prêt : appuyez de nouveau sur Envoyer.')).catch(e=>driveStatus(e.message));return;}
- driveBusy=true;
- const fail=e=>{driveBusy=false;driveStatus('Échec : '+(e.message||e));};
- const client=google.accounts.oauth2.initTokenClient({client_id:driveClient,scope:'https://www.googleapis.com/auth/drive.file',error_callback:fail,callback:r=>{
- if(r.error){fail(r.error);return;}
- const token=r.access_token;
- const view=new google.picker.DocsView(google.picker.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true);
- new google.picker.PickerBuilder().addView(view).enableFeature(google.picker.Feature.SUPPORT_DRIVES).setOAuthToken(token).setDeveloperKey(key).setAppId('26187016401').setOrigin(location.origin).setTitle('Sélectionnez le dossier de destination').setCallback(async d=>{
- if(d.action===google.picker.Action.CANCEL){driveBusy=false;driveStatus('Annulé.');return;}
- if(d.action!==google.picker.Action.PICKED)return;
- try{
- const driveFolder=d.docs?.[0]?.id;if(!driveFolder)throw new Error('Aucun dossier sélectionné.');
- driveStatus('Création du PDF…');
- const preview=document.getElementById('docPreview');if(!preview)throw new Error('Ouvrez de nouveau Export.');
- const blob=await driveBuildPdf(preview);
- const form=new FormData();form.append('metadata',new Blob([JSON.stringify({name:fileBase()+'.pdf',parents:[driveFolder],mimeType:'application/pdf'})],{type:'application/json'}));form.append('file',blob);
- driveStatus('Envoi…');
- const resp=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name',{method:'POST',headers:{Authorization:'Bearer '+token},body:form});const result=await resp.json();if(!resp.ok||!result.id)throw new Error(result.error?.message||'Envoi non confirmé');driveStatus('PDF envoyé : '+result.name);driveBusy=false;
- }catch(e){fail(e);}
- }).build().setVisible(true);
- }});try{client.requestAccessToken({prompt:'consent'});}catch(e){fail(e);}
+let preparedPdf=null;
+function pdfDownload(file){const url=URL.createObjectURL(file);const a=document.createElement('a');a.href=url;a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+async function pdfPrepare(share){
+ if(driveBusy)return;driveBusy=true;preparedPdf=null;
+ const button=document.getElementById('pdfShareReady');if(button)button.style.display='none';
+ try{driveStatus('Création du PDF…');await driveInit();const preview=document.getElementById('docPreview');if(!preview)throw Error('Ouvrez de nouveau Export.');
+ const blob=await driveBuildPdf(preview);preparedPdf=new File([blob],fileBase()+'.pdf',{type:'application/pdf'});
+ if(share&&navigator.canShare?.({files:[preparedPdf]})){if(button)button.style.display='';driveStatus('PDF prêt : appuyez sur Partager le PDF maintenant.');}
+ else{pdfDownload(preparedPdf);driveStatus(share?'PDF téléchargé : importez-le dans Google Drive.':'PDF téléchargé.');}
+ }catch(e){driveStatus('Échec : '+e.message);}finally{driveBusy=false;}
 }
+async function pdfShare(){if(!preparedPdf)return;try{await navigator.share({files:[preparedPdf]});driveStatus('Partage terminé selon le système. Vérifiez le dossier de destination.');}catch(e){driveStatus(e.name==='AbortError'?'Partage annulé.':'Partage impossible : utilisez Télécharger le PDF.');}}
 </script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js',{scope:'./'}).catch(console.error));}</script>
 </body></html>
