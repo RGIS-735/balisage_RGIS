@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr"><head>
 <meta charset="UTF-8">
-<title>Balisage RGIS V1.5.1</title>
+<title>Balisage RGIS V1.5.2</title>
 <meta name="theme-color" content="#1D4153">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg">
@@ -173,6 +173,7 @@
     <div class="rail-foot">Feuille de balisage numérique.<br>Fonctionne hors connexion.<br>Les données restent sur cet appareil jusqu'à l'export.</div>
   </nav>
   <main class="main">
+    <div id="connectionStatus" class="banner wait" role="status" style="margin-bottom:10px">Vérification de la connexion…</div>
     <div class="topline">
       <span class="save-indicator" id="saveIndicator">✓ enregistré</span>
       <div class="topline-actions">
@@ -570,7 +571,7 @@ function renderExport(){
   return `<h1 class="page-title">Aperçu & export</h1>
   <p class="page-desc">La feuille de balisage client récapitulative : tous les secteurs dans un seul tableau. Enregistrez-la en PDF, puis déposez-la dans le dossier Drive de l'inventaire.</p>
   ${g.alerts.length?`<div class="banner bad">⚠ ${g.alerts.length} alerte(s) non résolue(s)<ul class="alert-list">${g.alerts.map(a=>`<li>${esc(a)}</li>`).join('')}</ul></div>`:''}
-  <div class="banner">V1.5.1 — PDF hors connexion</div><div class="banner wait" id="connectionStatus" role="status">Vérification de la connexion…</div><div class="banner wait" id="offlineStatus" role="status">Préparation du mode hors connexion…</div><div class="export-bar"><button id="offlineButton" class="btn ghost" onclick="prepareOffline()">Préparer le mode hors connexion</button><button class="btn accent" onclick="pdfPrepare(true)">Partager / Envoyer vers Drive</button><button class="btn ghost" onclick="pdfPrepare(false)">Télécharger le PDF</button><button class="btn accent" id="pdfShareReady" style="display:none" onclick="pdfShare()">Partager le PDF maintenant</button><span id="driveStatus" role="status"></span>
+  <div class="banner">V1.5.2 — Partage PDF</div><div class="export-bar"><button class="btn accent" onclick="pdfPrepare(true)">Partager / Envoyer vers Drive</button><button class="btn ghost" onclick="pdfPrepare(false)">Télécharger le PDF</button><button class="btn accent" id="pdfShareReady" style="display:none" onclick="pdfShare()">Partager le PDF maintenant</button><span id="driveStatus" role="status"></span>
     <button class="btn accent" onclick="window.print()">🖨 Imprimer / Enregistrer en PDF</button>
     <button class="btn ghost word-btn" onclick="exportWord()">⬇ Word (.doc)</button>
     <button class="btn ghost" onclick="exportCSV()">⬇ Tableur (.csv)</button>
@@ -720,7 +721,7 @@ async function pdfShare(){if(!preparedPdf)return;try{await navigator.share({file
 let offlineReady=false, offlineBusy=false, offlineMessage='PDF hors connexion : préparation nécessaire', connectionMessage='Vérification de la connexion…', connectionOK=null;
 function setOfflineBanner(id,msg,cls){const el=document.getElementById(id);if(el){if(el.textContent!==msg)el.textContent=msg;el.className='banner '+cls;}}
 function offlineLabel(){setOfflineBanner('connectionStatus',connectionMessage,connectionOK===true?'ok':connectionOK===false?'bad':'wait');setOfflineBanner('offlineStatus',offlineMessage,offlineReady?'ok':'wait');const b=document.getElementById('offlineButton');if(b){b.disabled=offlineBusy;const t=offlineBusy?'Préparation en cours…':'Préparer le mode hors connexion';if(b.textContent!==t)b.textContent=t;}}
-async function checkConnection(){if(!navigator.onLine){connectionOK=false;connectionMessage='🔴 Hors connexion — aucun réseau détecté';offlineLabel();return;}const ac=new AbortController();const timer=setTimeout(()=>ac.abort(),5000);try{const res=await fetch('./connection-check.txt?t='+Date.now(),{cache:'no-store',signal:ac.signal});if(!res.ok|| (await res.text()).trim()!=='RGIS-ONLINE')throw Error();connectionOK=true;connectionMessage='🟢 En ligne — serveur accessible';}catch(e){connectionOK=false;connectionMessage='🔴 Serveur inaccessible — mode hors connexion';}finally{clearTimeout(timer);offlineLabel();}}
+async function checkConnection(){if(!navigator.onLine){connectionOK=false;connectionMessage='🔴 Hors connexion — envoi en ligne indisponible';offlineLabel();return;}const ac=new AbortController();const timer=setTimeout(()=>ac.abort(),5000);try{const res=await fetch('./connection-check.txt?t='+Date.now(),{cache:'no-store',signal:ac.signal});if(!res.ok|| (await res.text()).trim()!=='RGIS-ONLINE')throw Error();connectionOK=true;connectionMessage='🟢 En ligne — serveur accessible';}catch(e){connectionOK=false;connectionMessage='🔴 Serveur inaccessible — envoi en ligne à vérifier';}finally{clearTimeout(timer);offlineLabel();}}
 function withTimeout(p,ms,msg){return Promise.race([p,new Promise((_,reject)=>setTimeout(()=>reject(Error(msg)),ms))]);}
 async function prepareOffline(){if(offlineBusy)return;offlineBusy=true;offlineReady=false;offlineMessage='Préparation du PDF hors connexion en cours…';offlineLabel();try{if(!('serviceWorker' in navigator))throw Error('Navigateur incompatible');await withTimeout(navigator.serviceWorker.register('./sw.js',{scope:'./'}),12000,'Installation du cache impossible');const reg=await withTimeout(navigator.serviceWorker.ready,12000,'Cache non activé');const ch=new MessageChannel();try{const ok=await withTimeout(new Promise(resolve=>{ch.port1.onmessage=e=>resolve(e.data===true);reg.active.postMessage('PREPARE_OFFLINE_V13',[ch.port2]);}),35000,'Préparation trop longue : réessayez en ligne');if(!ok)throw Error('Bibliothèques PDF indisponibles');offlineReady=true;offlineMessage='✓ PDF hors connexion prêt';}finally{ch.port1.close();}}catch(e){offlineMessage='⚠ '+e.message;}finally{offlineBusy=false;offlineLabel();}}
 window.addEventListener('load',()=>{checkConnection();prepareOffline();});window.addEventListener('online',()=>{checkConnection();prepareOffline();});window.addEventListener('offline',checkConnection);document.addEventListener('visibilitychange',()=>{if(!document.hidden)checkConnection();});setInterval(checkConnection,20000);
