@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Balisage RGIS App",
-  "short_name": "RGIS App",
+  "name": "RGIS balisage",
+  "short_name": "RGIS balisage",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
