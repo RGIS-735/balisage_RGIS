@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr"><head>
 <meta charset="UTF-8">
-<title>Balisage RGIS V1.4</title>
+<title>Balisage RGIS V1.4.1</title>
 <meta name="theme-color" content="#1D4153">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg">
@@ -337,7 +337,7 @@ function globalStats(){
     const name = s.nom || 'Secteur sans nom';
     if(!s.nom) alerts.push('Un secteur n’a pas de nom');
     if(!s.etat) alerts.push(`${name} : état de rangement non renseigné`);
-    else if(s.etat!=='Satisfait') alerts.push(`${name} : état de rangement « ${s.etat} »`);
+
     s.rangees.forEach((r,i)=>{ const st=rowStatus(r); if(st.cls==='st-bad'||st.cls==='st-warn') alerts.push(`${name}, ligne ${i+1} : ${st.txt}`); });
   });
   if(state.secteurs.length && !state.meta.sigFlow) alerts.push('Signature du flow leader manquante');
@@ -568,8 +568,8 @@ function renderExport(){
   const g = globalStats();
   return `<h1 class="page-title">Aperçu & export</h1>
   <p class="page-desc">La feuille de balisage client récapitulative : tous les secteurs dans un seul tableau. Enregistrez-la en PDF, puis déposez-la dans le dossier Drive de l'inventaire.</p>
-  ${g.alerts.length?`<div class="banner bad">⚠ ${g.alerts.length} alerte(s) non résolue(s) — voir les contrôles dans les onglets de saisie.</div>`:''}
-  <div class="banner">V1.4 — Partage PDF sans clé API</div><div class="export-bar"><button class="btn accent" onclick="pdfPrepare(true)">Partager / Envoyer vers Drive</button><button class="btn ghost" onclick="pdfPrepare(false)">Télécharger le PDF</button><button class="btn accent" id="pdfShareReady" style="display:none" onclick="pdfShare()">Partager le PDF maintenant</button><span id="driveStatus" role="status"></span>
+  ${g.alerts.length?`<div class="banner bad">⚠ ${g.alerts.length} alerte(s) non résolue(s)<ul class="alert-list">${g.alerts.map(a=>`<li>${esc(a)}</li>`).join('')}</ul></div>`:''}
+  <div class="banner">V1.4.1 — Partage PDF sans clé API</div><div class="export-bar"><button class="btn accent" onclick="pdfPrepare(true)">Partager / Envoyer vers Drive</button><button class="btn ghost" onclick="pdfPrepare(false)">Télécharger le PDF</button><button class="btn accent" id="pdfShareReady" style="display:none" onclick="pdfShare()">Partager le PDF maintenant</button><span id="driveStatus" role="status"></span>
     <button class="btn accent" onclick="window.print()">🖨 Imprimer / Enregistrer en PDF</button>
     <button class="btn ghost word-btn" onclick="exportWord()">⬇ Word (.doc)</button>
     <button class="btn ghost" onclick="exportCSV()">⬇ Tableur (.csv)</button>
