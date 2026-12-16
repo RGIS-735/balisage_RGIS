@@ -1,4 +1,4 @@
-const CACHE='rgis-independent-app-v14';
+const CACHE='rgis-independent-app-v16';
 const SHELL=['./','./index.html','./manifest.webmanifest','./icon.svg'];
 const LIBS=[["https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js","https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js","https://unpkg.com/html2canvas@1.4.1/dist/html2canvas.min.js"],["https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js","https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js","https://unpkg.com/jspdf@2.5.1/dist/jspdf.umd.min.js"]];
 async function cacheLibs(){const c=await caches.open(CACHE);for(const group of LIBS){let found=false;for(const url of group){if(await c.match(url)){found=true;break;}try{const res=await fetch(url,{mode:'cors',cache:'reload'});if(!res.ok)continue;await c.put(url,res);found=true;break;}catch(e){}}if(!found)return false;}return true;}
