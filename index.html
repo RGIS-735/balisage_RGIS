@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="fr"><head>
 <meta charset="UTF-8">
-<title>Balisage RGIS V1.5.2</title>
+<title>Balisage RGIS V1.6.0</title>
 <meta name="theme-color" content="#1D4153">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icon.svg">
@@ -569,9 +569,9 @@ function buildDocumentHTML(){
 function renderExport(){
   const g = globalStats();
   return `<h1 class="page-title">Aperçu & export</h1>
-  <p class="page-desc">La feuille de balisage client récapitulative : tous les secteurs dans un seul tableau. Enregistrez-la en PDF, puis déposez-la dans le dossier Drive de l'inventaire.</p>
+  <p class="page-desc">La feuille de balisage client récapitulative : tous les secteurs dans un seul tableau. Envoyez la feuille sur Drive pour un classement automatique, ou téléchargez le PDF hors connexion.</p>
   ${g.alerts.length?`<div class="banner bad">⚠ ${g.alerts.length} alerte(s) non résolue(s)<ul class="alert-list">${g.alerts.map(a=>`<li>${esc(a)}</li>`).join('')}</ul></div>`:''}
-  <div class="banner">V1.5.2 — Partage PDF</div><div class="export-bar"><button class="btn accent" onclick="pdfPrepare(true)">Partager / Envoyer vers Drive</button><button class="btn ghost" onclick="pdfPrepare(false)">Télécharger le PDF</button><button class="btn accent" id="pdfShareReady" style="display:none" onclick="pdfShare()">Partager le PDF maintenant</button><span id="driveStatus" role="status"></span>
+  <div class="banner">V1.6.0 — Drive automatique</div><div class="export-bar"><button class="btn accent" onclick="envoyerDriveAuto(this)">☁ Envoyer sur Drive automatiquement</button><button class="btn ghost" onclick="pdfPrepare(true)">Partager le PDF manuellement</button><button class="btn ghost" onclick="pdfPrepare(false)">Télécharger le PDF</button><button class="btn accent" id="pdfShareReady" style="display:none" onclick="pdfShare()">Partager le PDF maintenant</button><span id="driveStatus" role="status"></span>
     <button class="btn accent" onclick="window.print()">🖨 Imprimer / Enregistrer en PDF</button>
     <button class="btn ghost word-btn" onclick="exportWord()">⬇ Word (.doc)</button>
     <button class="btn ghost" onclick="exportCSV()">⬇ Tableur (.csv)</button>
@@ -585,7 +585,25 @@ function exportWord(){
    + "<style>body{font-family:Arial,sans-serif;font-size:11pt;} table{width:100%;border-collapse:collapse;margin-bottom:10px;} td,th{border:1px solid #444;padding:5px 7px;font-size:10pt;} th{background:#EFEFEF;text-align:left;} .doc-logo{font-size:20pt;font-weight:900;} .doc-title{text-align:center;font-weight:bold;margin:10px 0;} .doc-sheet{page-break-after:always;} .doc-sigs div{border:1px solid #444;padding:6px;margin-bottom:6px;} .doc-sigs img{height:60px;} .muted{color:#666;font-size:9pt;} .doc-h2{background:#1D4153;color:#fff;padding:5px;font-weight:bold;}</style></head><body>";
   download(pre + buildDocumentHTML() + "</body></html>", fileBase() + '.doc', 'application/msword');
 }
-function exportCSV(){
+function exportCSV(){download(construireCSV(),fileBase()+'.csv','text/csv');}
+async function envoyerDriveAuto(btn){
+ if(driveBusy)return;
+ const m={...state.meta};
+ if(![m.date,m.enseigne,m.magasin,m.responsableRGIS,m.flowLeader].every(v=>String(v||'').trim())||!state.secteurs.length){driveStatus('Renseignez la date, l’enseigne, la ville, le responsable RGIS, le Flow et au moins un secteur.');return;}
+ if(!navigator.onLine){driveStatus('Hors connexion : feuille conservée sur cet appareil.');return;}
+ const key=prompt('Code secret RGIS :');if(!key)return;
+ driveBusy=true;btn.disabled=true;driveStatus('Envoi sur Drive…');
+ try{
+ const html='<!doctype html><html><head><meta charset="utf-8"><style>body{font-family:Arial,sans-serif;font-size:11pt}table{width:100%;border-collapse:collapse;margin-bottom:10px}td,th{border:1px solid #444;padding:5px;font-size:10pt}th{background:#eee}.doc-logo{font-size:20pt;font-weight:bold}.doc-title{text-align:center;font-weight:bold;margin:10px}.doc-sigs div{border:1px solid #444;padding:6px;margin:6px}.doc-sigs img{height:60px}.muted{color:#666;font-size:9pt}</style></head><body>'+buildDocumentHTML()+'</body></html>';
+ const payload={key,html,csv:construireCSV(),filename:fileBase(),date:m.date,magasin:m.enseigne,ville:m.magasin,superviseur:m.responsableRGIS,flow:m.flowLeader};
+ const res=await fetch('https://script.google.com/macros/s/AKfycbylC6A_psjkk0rmRx9lOEBK1L1rVs5g8jIzI8tEtTW1DMQTwLakyE0UYGeatNSyfuY7ww/exec',{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload),redirect:'follow'});
+ if(!res.ok)throw Error('HTTP '+res.status);
+ const result=await res.json();if(!result.ok)throw Error(result.error||'Envoi refusé');
+ driveStatus(result.classe?'✓ Feuille envoyée et classée sur Drive.':'✓ Feuille envoyée dans Feuilles à classer.');
+ }catch(e){driveStatus('Envoi non confirmé : '+e.message+'. Vérifiez Drive avant de réessayer.');}
+ finally{driveBusy=false;btn.disabled=false;}
+}
+function construireCSV(){
   const q = v => '"' + String(v==null?'':v).replace(/"/g,'""') + '"';
   const m = state.meta; const lines = [];
   lines.push(['Type','Date','Enseigne','Ville','Badge ATL','Flow leader','Secteur','État de rangement','1re zone','Dernière zone','Nb zones','Zone(s) voidée(s) / rajoutée(s)','Nb','Motif / commentaire','Contrôle'].map(q).join(';'));
@@ -593,7 +611,7 @@ function exportCSV(){
     lines.push(['Balisage',m.date,m.enseigne,m.magasin,m.badgeATL,m.flowLeader,s.nom,s.etat,r.debut,r.fin,rowZones(r)??'','','','',rowStatus(r).txt].map(q).join(';')); }));
   state.voids.forEach(v=>{ if(num(v.zone)==null) return; const s=findSect(v.secteurId)||{};
     lines.push([isRajout(v)?'Zone rajoutée':'Zone voidée',m.date,m.enseigne,m.magasin,m.badgeATL,m.flowLeader,s.nom||'',s.etat||'','','','',extLabel(v),extCount(v),isRajout(v)?v.note:v.motif,voidStatus(v).txt].map(q).join(';')); });
-  download(lines.join('\r\n'), fileBase() + '.csv', 'text/csv');
+  return lines.join('\r\n');
 }
 
 /* ---------------------------------------------------------------
